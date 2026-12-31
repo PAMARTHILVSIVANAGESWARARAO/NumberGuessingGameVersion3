@@ -180,6 +180,15 @@ def test_home_and_health_routes(client):
     assert health.json["status"] == "healthy"
 
 
+def test_console_logs_user_events_without_logging_passwords(client, capsys):
+    register_and_login(client, "log-player")
+    output = capsys.readouterr().out
+    assert "User Created" in output
+    assert "User Logged In" in output
+    assert "API Request Completed" in output
+    assert "test-pass-123" not in output
+
+
 def test_validation_and_authentication_errors(client):
     assert client.post("/games/start", json={}).status_code == 401
     token = register_and_login(client, "valid-user")

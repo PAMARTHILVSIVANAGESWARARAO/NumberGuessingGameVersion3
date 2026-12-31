@@ -11,6 +11,7 @@ from groq import APIError
 from models.game_model import GAME_DETAILS, GAME_TYPES
 from services.ai_service import AIHintError, AIService
 from services.auth_service import AuthService
+from services.event_logger import log_event
 from services.game_service import GameService
 from storage.in_memory_store import InMemoryStore
 
@@ -53,6 +54,16 @@ def create_app(test_config=None, store=None):
     def not_found(_error):
         return error("Resource not found.", 404)
 
+    @app.after_request
+    def log_request(response):
+        log_event(
+            "API Request Completed",
+            method=request.method,
+            route=request.endpoint or "unmatched",
+            status=response.status_code,
+        )
+        return response
+
     @app.get("/")
     def home():
         return jsonify({
@@ -86,6 +97,7 @@ def create_app(test_config=None, store=None):
         user, message = auth_service.register(username, email, password)
         if not user:
             return error(message, 409)
+        log_event("User Created", username=user.username)
         return jsonify({"message": "User registered.", "user": user.public()}), 201
 
     @app.post("/auth/login")
@@ -98,8 +110,10 @@ def create_app(test_config=None, store=None):
             return error("username and password must be strings.", 400)
         user = auth_service.authenticate(username, password)
         if not user:
+            log_event("User Login Failed", username=username)
             return error("Invalid username or password.", 401)
         token = create_access_token(identity=user.id)
+        log_event("User Logged In", username=user.username)
         return jsonify({"access_token": token, "user": user.public()})
 
     @app.get("/auth/me")
@@ -108,10 +122,12 @@ def create_app(test_config=None, store=None):
         user = current_user()
         if not user:
             return error("User no longer exists in this server process.", 404)
+        log_event("User Profile Viewed", username=user.username)
         return jsonify({**user.public(), "total_score": user.total_score})
 
     @app.get("/games")
     def list_games():
+        log_event("Game Catalog Viewed")
         return jsonify({"games": [
             {
                 "id": game_id,
@@ -138,6 +154,13 @@ def create_app(test_config=None, store=None):
         if not isinstance(mode, str) or mode not in ("solo", "computer"):
             return error("mode must be 'solo' or 'computer'; use a room for multiplayer.", 400)
         game = game_service.start_game(game_type, mode, [user], include_computer=mode == "computer")
+        log_event(
+            "Game Started",
+            username=user.username,
+            game=game_type,
+            mode=mode,
+            game_id=game.id,
+        )
         return jsonify(game.public()), 201
 
     @app.get("/games/<game_id>")
@@ -147,6 +170,7 @@ def create_app(test_config=None, store=None):
         user_id = get_jwt_identity()
         if not game or not any(player.user_id == user_id for player in game.participants):
             return error("Game not found.", 404)
+        log_event("Game Viewed", game_id=game.id, game=game.game)
         return jsonify(game.public())
 
     @app.post("/games/<game_id>/play")
@@ -173,8 +197,19 @@ def create_app(test_config=None, store=None):
             low, high = game_service.answer_bounds(game)
             if not low <= value <= high:
                 return error(f"guess must be between {low} and {high}.", 400)
+        was_active = game.status == "active"
         with memory.lock:
             event = game_service.play(game, participant, value)
+        log_event(
+            "Game Action",
+            username=participant.username,
+            game_id=game.id,
+            game=game.game,
+            action=value,
+            result=event["result"],
+        )
+        if was_active and game.status == "completed":
+            log_event("Game Completed", game_id=game.id, winner=game.winner, score=game.score)
         return jsonify({"result": event, "game": game.public()})
 
     @app.post("/rooms")
@@ -195,6 +230,7 @@ def create_app(test_config=None, store=None):
             while memory.room_by_code(code):
                 code = "".join(secrets.choice(alphabet) for _ in range(6))
             room = memory.create_room(code, game_type, user)
+        log_event("Multiplayer Room Created", username=user.username, game=game_type)
         return jsonify({"room_code": room.code, "game": room.game, "status": room.status}), 201
 
     @app.get("/rooms/<code>")
@@ -211,6 +247,7 @@ def create_app(test_config=None, store=None):
         }
         if room.game_id:
             response["game_id"] = room.game_id
+        log_event("Multiplayer Room Viewed", room_code=room.code, status=room.status)
         return jsonify(response)
 
     @app.post("/rooms/<code>/join")
@@ -231,6 +268,12 @@ def create_app(test_config=None, store=None):
             game = game_service.start_game(room.game, "multiplayer", [host, user])
             room.game_id = game.id
             room.status = "active"
+        log_event(
+            "Multiplayer Room Joined",
+            username=user.username,
+            game=room.game,
+            game_id=game.id,
+        )
         return jsonify({"room_code": room.code, "game": game.public()}), 201
 
     @app.post("/ai/hint")
@@ -259,6 +302,8 @@ def create_app(test_config=None, store=None):
             return error("The configured Groq hint provider is unavailable.", 502)
         except AIHintError as exc:
             return error(str(exc), 502)
+        user = current_user()
+        log_event("AI Hint Provided", username=user.username if user else "unknown", source=source)
         return jsonify({"hint": hint, "source": source, **(
             {"model": app.config["MODEL_NAME"]} if source == "groq" else {}
         )})
@@ -278,11 +323,13 @@ def create_app(test_config=None, store=None):
 
     @app.get("/leaderboard")
     def leaderboard():
+        log_event("Global Leaderboard Viewed")
         return jsonify({"leaderboard": leaderboard_entries()})
 
     @app.get("/dashboard")
     def dashboard():
         completed_games = sum(game.status == "completed" for game in memory.games)
+        log_event("Global Dashboard Viewed")
         return jsonify({
             "games": [
                 {
@@ -317,6 +364,8 @@ def create_app(test_config=None, store=None):
             game.public() for game in reversed(memory.games)
             if any(player.user_id == user_id for player in game.participants)
         ][:limit]
+        user = current_user()
+        log_event("Game History Viewed", username=user.username if user else "unknown", count=len(games))
         return jsonify({"games": games})
 
     return app

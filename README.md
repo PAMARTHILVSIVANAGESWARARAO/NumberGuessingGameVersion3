@@ -11,6 +11,7 @@ A Flask REST API for five number/randomness games, JWT user accounts, live in-me
 - **Hints:** Uses the Groq model configured by `GROQ_API_KEY` and `MODEL_NAME`. Without an API key, it returns a clearly labeled local strategy hint.
 - **Persistence:** No SQL, MongoDB, or external database. Users, rooms, games, and scores are held in Python lists/dictionaries and are erased on process restart. Run one server process; separate workers do not share memory.
 - **CORS:** All API routes allow any origin (`Access-Control-Allow-Origin: *`).
+- **Console logs:** API requests and user/game/room/score/hint events print timestamped separator-style logs. Passwords, tokens, API keys, and hidden answers are never logged.
 
 ## Project structure
 
@@ -22,6 +23,7 @@ A Flask REST API for five number/randomness games, JWT user accounts, live in-me
 │   └── game_model.py            # Game, participant, and room data models
 ├── services/
 │   ├── auth_service.py          # Registration and password verification
+│   ├── event_logger.py          # Timestamped separator-style console logs
 │   ├── game_service.py          # Game challenges, turns, clues, and scoring
 │   └── ai_service.py            # LangChain Groq hints and local fallback
 ├── storage/
