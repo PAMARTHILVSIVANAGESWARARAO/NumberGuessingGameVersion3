@@ -54,8 +54,21 @@ def create_app(test_config=None, store=None):
         return error("Resource not found.", 404)
 
     @app.get("/")
+    def home():
+        return jsonify({
+            "name": "Number & Chance Games API",
+            "message": "Welcome. Use the API routes below to explore and play.",
+            "routes": {
+                "health": "/health",
+                "games": "/games",
+                "dashboard": "/dashboard",
+                "leaderboard": "/leaderboard",
+            },
+        })
+
+    @app.get("/health")
     def health():
-        return jsonify({"name": "Number & Chance Games API", "status": "ok"})
+        return jsonify({"status": "healthy"})
 
     @app.post("/auth/register")
     def register():

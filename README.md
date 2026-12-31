@@ -81,7 +81,8 @@ For games with a numeric solution, send either `guess` or `answer`. A player win
 
 | Method | Path | Purpose |
 |---|---|---|
-| `GET` | `/` | Health check |
+| `GET` | `/` | Home/API information and useful route links |
+| `GET` | `/health` | Health status check |
 | `GET` | `/games` | List all five games, their rules/action examples, and modes |
 | `GET` | `/leaderboard` | Ranked all-time scores |
 | `GET` | `/dashboard` | Global game catalog, all-time leaderboard, and user/game/score totals |

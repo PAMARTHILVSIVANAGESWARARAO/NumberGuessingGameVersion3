@@ -171,6 +171,15 @@ def test_global_dashboard_scores_and_wildcard_cors(client):
     assert dashboard.json["stats"]["global_score"] > 0
 
 
+def test_home_and_health_routes(client):
+    home = client.get("/")
+    health = client.get("/health")
+    assert home.status_code == 200
+    assert home.json["routes"]["health"] == "/health"
+    assert health.status_code == 200
+    assert health.json["status"] == "healthy"
+
+
 def test_validation_and_authentication_errors(client):
     assert client.post("/games/start", json={}).status_code == 401
     token = register_and_login(client, "valid-user")
